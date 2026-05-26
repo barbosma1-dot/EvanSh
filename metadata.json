@@ -1,0 +1,10 @@
+{
+  "name": "Remix: EvanSh",
+  "description": "App para registro e acompanhamento de evangelização, permitindo salvar contatos e localizações.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
