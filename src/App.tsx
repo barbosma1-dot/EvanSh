@@ -337,6 +337,7 @@ export default function App() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const contactColumnMode = useRef<'detect' | 'details' | 'observation'>('detect');
 
   // Mission Form state
   const [missionName, setMissionName] = useState('');
@@ -481,6 +482,60 @@ export default function App() {
       }, 10000); 
 
       try {
+        // Parse access_token and refresh_token from URL (query or hash)
+        let accessToken = '';
+        let refreshToken = '';
+
+        try {
+          const searchParams = new URLSearchParams(window.location.search);
+          accessToken = searchParams.get('access_token') || '';
+          refreshToken = searchParams.get('refresh_token') || '';
+
+          if (!accessToken || !refreshToken) {
+            const hash = window.location.hash;
+            if (hash) {
+              const hashParams = new URLSearchParams(hash.substring(1));
+              accessToken = accessToken || hashParams.get('access_token') || '';
+              refreshToken = refreshToken || hashParams.get('refresh_token') || '';
+            }
+          }
+
+          if (accessToken && refreshToken) {
+            console.log("EvanSh: SSO tokens found, setting session in Supabase...");
+            const { data: ssoData, error: ssoError } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken
+            });
+
+            if (ssoError) {
+              console.error("EvanSh: SSO auth.setSession failed:", ssoError.message);
+              toast.error("SSO falhou: " + ssoError.message);
+            } else {
+              console.log("EvanSh: SSO logged in successfully!", ssoData?.session?.user?.email);
+              toast.success("Autenticado via Portal Shalom!");
+              
+              // Clean up parameters from the URL
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('access_token');
+                url.searchParams.delete('refresh_token');
+                if (url.hash) {
+                  const hashParams = new URLSearchParams(url.hash.substring(1));
+                  hashParams.delete('access_token');
+                  hashParams.delete('refresh_token');
+                  const remainingHash = hashParams.toString();
+                  url.hash = remainingHash ? `#${remainingHash}` : '';
+                }
+                window.history.replaceState({}, document.title, url.toString());
+              } catch (cleanError) {
+                console.error("EvanSh: Error cleaning up URL params:", cleanError);
+              }
+            }
+          }
+        } catch (urlParseError) {
+          console.error("EvanSh: URL parsing/SSO extraction failed:", urlParseError);
+        }
+
         console.log("EvanSh: Requesting session from Supabase...");
         const { data: { session }, error: sessionError } = await supabase.auth.getSession();
         
@@ -1239,7 +1294,20 @@ export default function App() {
       if (error) {
         handleSupabaseError(error, OperationType.GET, 'contacts');
       } else {
-        setContacts(data || []);
+        if (data && data.length > 0 && contactColumnMode.current === 'detect') {
+          const firstRow = data[0];
+          if ('observation' in firstRow && !('details' in firstRow)) {
+            contactColumnMode.current = 'observation';
+          } else if ('details' in firstRow) {
+            contactColumnMode.current = 'details';
+          }
+        }
+        
+        const mappedData = (data || []).map((row: any) => ({
+          ...row,
+          details: row.details !== undefined ? row.details : row.observation
+        }));
+        setContacts(mappedData);
       }
     };
 
@@ -1833,29 +1901,76 @@ export default function App() {
         return;
       }
 
-      const contactData = {
+      const contactData: any = {
         name,
         phone: phone || null,
         instagram: instagram || null,
         address: address || null,
-        details: details || null,
         location,
         status,
         evangelized_at: new Date(evangelizedAt + 'T12:00:00').toISOString(),
         mission_id: selectedMissionId
       };
 
-      if (editingContactId) {
-        const { error } = await supabase
-          .from('contacts')
-          .update(contactData)
-          .eq('id', editingContactId);
-        if (error) throw error;
+      if (contactColumnMode.current === 'details') {
+        contactData.details = details || null;
+      } else if (contactColumnMode.current === 'observation') {
+        contactData.observation = details || null;
       } else {
-        const { error } = await supabase
-          .from('contacts')
-          .insert([{ ...contactData, created_by: user.id }]);
-        if (error) throw error;
+        contactData.details = details || null;
+      }
+
+      let success = false;
+      let errorToThrow = null;
+
+      try {
+        if (editingContactId) {
+          const { error } = await supabase
+            .from('contacts')
+            .update(contactData)
+            .eq('id', editingContactId);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase
+            .from('contacts')
+            .insert([{ ...contactData, created_by: user.id }]);
+          if (error) throw error;
+        }
+        success = true;
+        if (contactColumnMode.current === 'detect') {
+          contactColumnMode.current = 'details';
+        }
+      } catch (err: any) {
+        const errMsg = err?.message || String(err);
+        if (contactColumnMode.current === 'detect' && (errMsg.includes('details') || errMsg.includes('column') || errMsg.includes('schema cache'))) {
+          contactColumnMode.current = 'observation';
+          delete contactData.details;
+          contactData.observation = details || null;
+          
+          try {
+            if (editingContactId) {
+              const { error } = await supabase
+                .from('contacts')
+                .update(contactData)
+                .eq('id', editingContactId);
+              if (error) throw error;
+            } else {
+              const { error } = await supabase
+                .from('contacts')
+                .insert([{ ...contactData, created_by: user.id }]);
+              if (error) throw error;
+            }
+            success = true;
+          } catch (retryErr) {
+            errorToThrow = retryErr;
+          }
+        } else {
+          errorToThrow = err;
+        }
+      }
+
+      if (!success && errorToThrow) {
+        throw errorToThrow;
       }
 
       setName(''); setPhone(''); setInstagram(''); setAddress(''); setDetails(''); setStatus('Primeiro Contato'); setEvangelizedAt(safeFormat(new Date(), 'yyyy-MM-dd')); setLocation(null);
