@@ -624,7 +624,7 @@ export default function App() {
           email: currentUser.email,
           display_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0],
           photo_url: currentUser.user_metadata?.avatar_url || '',
-          role: (currentUser.email === 'barbosma3@gmail.com') ? 'admin' : 
+          role: (currentUser.email === 'barbosma3@gmail.com' || currentUser.email === 'barbosma1@gmail.com') ? 'admin' : 
                 (currentUser.email === 'barbosma4@gmail.com') ? 'leader' : 'member'
         };
         const { data: newProfile, error: insertError } = await supabase
@@ -637,12 +637,26 @@ export default function App() {
           setUserProfile(newProfile);
         }
       } else if (data) {
-        setUserProfile(data);
-        setProfileName(data.display_name || '');
-        setProfileMinistry(data.ministry || '');
-        setProfilePhone(data.phone || '');
-        setProfileMissionId(data.mission_id || '');
-        if (data.mission_id) setSelectedMissionId(data.mission_id);
+        let finalData = { ...data };
+        if (currentUser.email === 'barbosma1@gmail.com' && data.role !== 'admin') {
+          // Update role in database
+          const { data: updatedProfile, error: updateError } = await supabase
+            .from('users')
+            .update({ role: 'admin' })
+            .eq('id', currentUser.id)
+            .select()
+            .single();
+          if (!updateError && updatedProfile) {
+            finalData = updatedProfile;
+            console.log("EvanSh: Role updated to admin in DB for barbosma1@gmail.com");
+          }
+        }
+        setUserProfile(finalData);
+        setProfileName(finalData.display_name || '');
+        setProfileMinistry(finalData.ministry || '');
+        setProfilePhone(finalData.phone || '');
+        setProfileMissionId(finalData.mission_id || '');
+        if (finalData.mission_id) setSelectedMissionId(finalData.mission_id);
       }
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -673,7 +687,7 @@ export default function App() {
     };
   }, [user]);
 
-  const isAdmin = userProfile?.role === 'admin' || user?.email === 'barbosma3@gmail.com';
+  const isAdmin = userProfile?.role === 'admin' || user?.email === 'barbosma3@gmail.com' || user?.email === 'barbosma1@gmail.com';
   const isCoordinator = userProfile?.role === 'coordinator';
   const isLeader = userProfile?.role === 'leader' || user?.email === 'barbosma4@gmail.com';
   const isMember = userProfile?.role === 'member';
