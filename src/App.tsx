@@ -6,6 +6,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
 import { supabase, auth, db as supabaseDb } from './supabase';
+import { readSsoFromUrl } from './lib/ssoUrl';
+import { canAssignRole } from './lib/roles';
 import { 
   MapPin, 
   Map as MapIcon,
@@ -482,54 +484,27 @@ export default function App() {
       }, 10000); 
 
       try {
-        // Parse access_token and refresh_token from URL (query or hash)
-        let accessToken = '';
-        let refreshToken = '';
-
+        // SSO do Portal Shalom: tokens lidos SÓ do fragmento (#). Token na query string (?)
+        // é ignorado e removido da URL (o fragmento não vai a servidor, logs nem Referer).
         try {
-          const searchParams = new URLSearchParams(window.location.search);
-          accessToken = searchParams.get('access_token') || '';
-          refreshToken = searchParams.get('refresh_token') || '';
-
-          if (!accessToken || !refreshToken) {
-            const hash = window.location.hash;
-            if (hash) {
-              const hashParams = new URLSearchParams(hash.substring(1));
-              accessToken = accessToken || hashParams.get('access_token') || '';
-              refreshToken = refreshToken || hashParams.get('refresh_token') || '';
-            }
+          const sso = readSsoFromUrl(window.location.href);
+          if (sso.cleanHref) {
+            window.history.replaceState(window.history.state, document.title, sso.cleanHref);
           }
-
-          if (accessToken && refreshToken) {
-            console.log("EvanSh: SSO tokens found, setting session in Supabase...");
+          if (sso.ignoredQueryTokens) {
+            console.warn("EvanSh: token na query string ignorado e removido da URL.");
+          }
+          if (sso.access_token && sso.refresh_token) {
             const { data: ssoData, error: ssoError } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken
+              access_token: sso.access_token,
+              refresh_token: sso.refresh_token
             });
-
             if (ssoError) {
               console.error("EvanSh: SSO auth.setSession failed:", ssoError.message);
               toast.error("SSO falhou: " + ssoError.message);
             } else {
-              console.log("EvanSh: SSO logged in successfully!", ssoData?.session?.user?.email);
+              console.log("EvanSh: SSO ativo para", ssoData?.session?.user?.email);
               toast.success("Autenticado via Portal Shalom!");
-              
-              // Clean up parameters from the URL
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('access_token');
-                url.searchParams.delete('refresh_token');
-                if (url.hash) {
-                  const hashParams = new URLSearchParams(url.hash.substring(1));
-                  hashParams.delete('access_token');
-                  hashParams.delete('refresh_token');
-                  const remainingHash = hashParams.toString();
-                  url.hash = remainingHash ? `#${remainingHash}` : '';
-                }
-                window.history.replaceState({}, document.title, url.toString());
-              } catch (cleanError) {
-                console.error("EvanSh: Error cleaning up URL params:", cleanError);
-              }
             }
           }
         } catch (urlParseError) {
@@ -623,9 +598,8 @@ export default function App() {
           id: currentUser.id,
           email: currentUser.email,
           display_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0],
-          photo_url: currentUser.user_metadata?.avatar_url || '',
-          role: (currentUser.email === 'barbosma3@gmail.com' || currentUser.email === 'barbosma1@gmail.com') ? 'admin' : 
-                (currentUser.email === 'barbosma4@gmail.com') ? 'leader' : 'member'
+          photo_url: currentUser.user_metadata?.avatar_url || ''
+          // role NÃO é enviado: o trigger do banco define (member, ou admin se o e-mail estiver em evansh_admins)
         };
         const { data: newProfile, error: insertError } = await supabase
           .from('users')
@@ -637,20 +611,7 @@ export default function App() {
           setUserProfile(newProfile);
         }
       } else if (data) {
-        let finalData = { ...data };
-        if (currentUser.email === 'barbosma1@gmail.com' && data.role !== 'admin') {
-          // Update role in database
-          const { data: updatedProfile, error: updateError } = await supabase
-            .from('users')
-            .update({ role: 'admin' })
-            .eq('id', currentUser.id)
-            .select()
-            .single();
-          if (!updateError && updatedProfile) {
-            finalData = updatedProfile;
-            console.log("EvanSh: Role updated to admin in DB for barbosma1@gmail.com");
-          }
-        }
+        const finalData = { ...data };
         setUserProfile(finalData);
         setProfileName(finalData.display_name || '');
         setProfileMinistry(finalData.ministry || '');
@@ -687,9 +648,9 @@ export default function App() {
     };
   }, [user]);
 
-  const isAdmin = userProfile?.role === 'admin' || user?.email === 'barbosma3@gmail.com' || user?.email === 'barbosma1@gmail.com';
+  const isAdmin = userProfile?.role === 'admin';
   const isCoordinator = userProfile?.role === 'coordinator';
-  const isLeader = userProfile?.role === 'leader' || user?.email === 'barbosma4@gmail.com';
+  const isLeader = userProfile?.role === 'leader';
   const isMember = userProfile?.role === 'member';
 
   // Helper to check if a user belongs to coordinator's regional
@@ -1799,7 +1760,7 @@ export default function App() {
       }
       
       // Coordinators cannot promote to admin or coordinator
-      if (editUserRole === 'admin' || (editUserRole === 'coordinator' && userId !== user?.id)) {
+      if (!canAssignRole(userProfile?.role, editUserRole) && !(userId === user?.id && editUserRole === userProfile?.role)) {
         toast.error("Você não tem permissão para atribuir este cargo.");
         return;
       }
@@ -1857,14 +1818,14 @@ export default function App() {
       if (!isAdmin && !isCoordinator && isLeader) {
         const userToUpdate = allUsers.find(u => u.id === userId);
         if (userToUpdate?.mission_id !== userProfile?.mission_id) return;
-        if (role === 'admin' || role === 'leader') return;
+        if (!canAssignRole(userProfile?.role, role)) return;
       }
       
       // Safety for coordinators
       if (!isAdmin && isCoordinator) {
         const userToUpdate = allUsers.find(u => u.id === userId);
         if (userToUpdate?.regional_id !== userProfile?.regional_id) return;
-        if (role === 'admin' || role === 'coordinator') return;
+        if (!canAssignRole(userProfile?.role, role)) return;
       }
 
       const { error } = await supabase
