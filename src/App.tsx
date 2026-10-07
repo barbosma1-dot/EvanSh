@@ -7,7 +7,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
 import { supabase, auth, db as supabaseDb } from './supabase';
 import { readSsoFromUrl } from './lib/ssoUrl';
-import { canAssignRole } from './lib/roles';
+import { canAssignRole, normalizeRole, ROLE_LABEL, ROLE_SHORT, AREA_LABEL, type Role, type Area } from './lib/roles';
+import { FUNCOES, funcaoPorNome } from './lib/funcoes';
 import { 
   MapPin, 
   Map as MapIcon,
@@ -204,7 +205,9 @@ interface UserProfile {
   ministry?: string;
   phone?: string;
   photo_url?: string;
-  role?: 'admin' | 'coordinator' | 'leader' | 'member';
+  role?: Role;
+  funcao?: string | null;
+  area?: Area | null;
   mission_id?: string;
   regional_id?: string;
 }
@@ -359,7 +362,8 @@ export default function App() {
 
   // User Management Admin state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editUserRole, setEditUserRole] = useState<'admin' | 'coordinator' | 'leader' | 'member'>('member');
+  const [editUserRole, setEditUserRole] = useState<Role>('user');
+  const [editUserFuncao, setEditUserFuncao] = useState<string>('');
   const [editUserMissionId, setEditUserMissionId] = useState('');
   const [editUserRegionalId, setEditUserRegionalId] = useState('');
   const [isUpdatingUser, setIsUpdatingUser] = useState(false);
@@ -449,7 +453,7 @@ export default function App() {
         id: 'demo-user-1',
         display_name: 'Missionário Exemplo',
         email: 'missionario@exemplo.com',
-        role: 'leader',
+        role: 'mission_coordinator',
         mission_id: sampleMissionId
       }];
 
@@ -649,9 +653,11 @@ export default function App() {
   }, [user]);
 
   const isAdmin = userProfile?.role === 'admin';
-  const isCoordinator = userProfile?.role === 'coordinator';
-  const isLeader = userProfile?.role === 'leader';
-  const isMember = userProfile?.role === 'member';
+  // Níveis iguais ao PO: regional_coordinator, mission_coordinator, sector_coordinator, user.
+  const isCoordinator = userProfile?.role === 'regional_coordinator'; // escopo: regional
+  const isLeader = userProfile?.role === 'mission_coordinator';      // escopo: missão (gerencia)
+  const isSectorCoordinator = userProfile?.role === 'sector_coordinator'; // escopo: missão (edita o que criou)
+  const isMember = userProfile?.role === 'user' || isSectorCoordinator;
 
   // Helper to check if a user belongs to coordinator's regional
   const isSubordinate = (profile: UserProfile | null) => {
@@ -1778,6 +1784,7 @@ export default function App() {
         .from('users')
         .update({
           role: editUserRole,
+          ...(isAdmin ? (() => { const f = funcaoPorNome(editUserFuncao); return { funcao: editUserFuncao || null, area: f?.area ?? null }; })() : {}),
           mission_id: editUserMissionId || null,
           regional_id: editUserRegionalId || null,
           updated_at: new Date().toISOString()
@@ -2237,7 +2244,7 @@ export default function App() {
               </div>
               <h1 className="text-sm font-bold text-slate-800 leading-tight">{userProfile?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Evangelista'}</h1>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[9px] bg-orange-100 text-orange-600 px-1.5 py-0.5 rounded font-bold uppercase">{userProfile?.role || 'membro'}</span>
+                <span className="text-[9px] bg-orange-100 text-orange-600 px-1.5 py-0.5 rounded font-bold uppercase">{userProfile?.role ? ROLE_SHORT[normalizeRole(userProfile.role)] : 'Usuário'}</span>
                 {userProfile?.mission_id && (
                   <span className="text-[9px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold uppercase flex items-center gap-1">
                     <Target className="w-2.5 h-2.5" />
@@ -3037,12 +3044,18 @@ export default function App() {
                               <p className="font-bold text-slate-800">{u.display_name || 'Sem nome'}</p>
                               <div className="flex flex-wrap gap-1 mt-0.5">
                                 <span className={cn("text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase text-white", 
-                                  u.role === 'admin' ? "bg-red-500" : 
-                                  u.role === 'coordinator' ? "bg-purple-500" : 
-                                  u.role === 'leader' ? "bg-orange-500" : "bg-slate-400"
+                                  normalizeRole(u.role) === 'admin' ? "bg-red-500" : 
+                                  normalizeRole(u.role) === 'regional_coordinator' ? "bg-purple-500" : 
+                                  normalizeRole(u.role) === 'mission_coordinator' ? "bg-orange-500" : 
+                                  normalizeRole(u.role) === 'sector_coordinator' ? "bg-amber-500" : "bg-slate-400"
                                 )}>
-                                  {u.role === 'admin' ? 'Admin' : u.role === 'coordinator' ? 'Coordenador' : u.role === 'leader' ? 'Responsável' : 'Membro'}
+                                  {ROLE_SHORT[normalizeRole(u.role)]}
                                 </span>
+                                {u.funcao && (
+                                  <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase bg-slate-100 text-slate-600">
+                                    {u.funcao}{u.area ? ` · ${AREA_LABEL[u.area as Area] || u.area}` : ''}
+                                  </span>
+                                )}
                                 {regionals.find(r => r.id === u.regional_id) && (
                                   <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase bg-blue-500 text-white">
                                     R: {regionals.find(r => r.id === u.regional_id)?.name}
@@ -3061,7 +3074,8 @@ export default function App() {
                             <button 
                               onClick={() => {
                                 setEditingUserId(u.id);
-                                setEditUserRole(u.role || 'member');
+                                setEditUserRole(normalizeRole(u.role));
+                                setEditUserFuncao(u.funcao || '');
                                 setEditUserMissionId(u.mission_id || '');
                                 setEditUserRegionalId(u.regional_id || '');
                               }}
@@ -3875,12 +3889,36 @@ export default function App() {
                     value={editUserRole}
                     onChange={(e) => setEditUserRole(e.target.value as any)}
                   >
-                    <option value="member">Missionário (Membro)</option>
-                    <option value="leader">Responsável de Missão (Líder)</option>
-                    {isAdmin && <option value="coordinator">Coordenador de Regional</option>}
-                    {isAdmin && <option value="admin">Administrador Global</option>}
+                    {(['user','sector_coordinator','mission_coordinator','regional_coordinator','admin'] as Role[])
+                      .filter(r => canAssignRole(userProfile?.role, r) || r === editUserRole)
+                      .map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
                 </div>
+
+                {isAdmin && (
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Função (rótulo do catálogo)</label>
+                    <select
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-600"
+                      value={editUserFuncao}
+                      onChange={(e) => {
+                        setEditUserFuncao(e.target.value);
+                        const f = funcaoPorNome(e.target.value);
+                        if (f && editUserRole !== 'admin') setEditUserRole(f.nivel); // nível sugerido pela função
+                      }}
+                    >
+                      <option value="">Sem função</option>
+                      {(['regional_coordinator','mission_coordinator','sector_coordinator','user'] as Role[]).map(n => (
+                        <optgroup key={n} label={ROLE_LABEL[n]}>
+                          {FUNCOES.filter(f => f.nivel === n).map(f => (
+                            <option key={f.ordem} value={f.nome}>{f.nome}{f.area ? ` (${AREA_LABEL[f.area]})` : ''}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-400 ml-1">A função é só um rótulo; o nível acima é o que concede acesso. Só admin altera função e área.</p>
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Regional Vinculada</label>
