@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import WopSyncAdminButton from './WopSyncAdminButton';
 import './index.css';
 
 class GlobalErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: any }> {
@@ -48,6 +49,7 @@ if (container) {
   root.render(
     <GlobalErrorBoundary>
       <App />
+      <WopSyncAdminButton />
     </GlobalErrorBoundary>
   );
 }
