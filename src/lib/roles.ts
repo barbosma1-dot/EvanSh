@@ -12,7 +12,7 @@ export type Role =
   | 'sector_coordinator'
   | 'user';
 
-export type Area = 'financeiro' | 'apostolico' | 'formativo';
+export type Area = 'financeiro' | 'apostolico' | 'formativo' | 'missionario';
 
 export const ROLE_LEVEL: Record<Role, number> = {
   admin: 99, // fora da hierarquia; pode tudo
@@ -42,6 +42,7 @@ export const AREA_LABEL: Record<Area, string> = {
   financeiro: 'Financeiro',
   apostolico: 'Apostólico',
   formativo: 'Formativo',
+  missionario: 'Missionário (Comunitário)',
 };
 
 /** Aceita também os cargos antigos do EvanSh (coordinator/leader/member). */
