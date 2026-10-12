@@ -2,7 +2,7 @@
 // Antes (v1): index.html ficava em cache para sempre e todo deploy novo ficava invisível no celular.
 // Agora: a página e os arquivos do app vêm SEMPRE da rede quando há conexão; o cache só serve de reserva sem internet.
 // Nunca interceptamos: pedidos que não são GET, outros domínios (Supabase, mapas) e /api/ (Functions).
-const CACHE_NAME = 'evangelize-cache-v3-google';
+const CACHE_NAME = 'evangelize-cache-v4-kit';
 
 self.addEventListener('install', () => {
   self.skipWaiting(); // a versão nova assume sem esperar fechar todas as abas
