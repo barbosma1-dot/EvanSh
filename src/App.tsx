@@ -1,3 +1,4 @@
+import { ThemeToggle, GoogleLogin } from './kit';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -2198,6 +2199,15 @@ export default function App() {
                 {authMode === 'login' ? 'Entrar' : 'Cadastrar'}
               </button>
             </form>
+            <div className="mt-6 space-y-3">
+              <div className="flex items-center gap-3 text-xs text-slate-400">
+                <span className="h-px flex-1 bg-slate-200" />
+                ou
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
+              <GoogleLogin supabase={supabase as any} onError={(m: string) => alert(m)} />
+              <p className="text-center text-xs text-slate-500">Use o mesmo e-mail do seu cadastro.</p>
+            </div>
 
             <div className="mt-8 pt-6 border-t border-slate-100 text-center">
               <button
@@ -2269,6 +2279,7 @@ export default function App() {
             {(isAdmin || userProfile?.mission_id) && (
               <button id="export-button" onClick={exportToCsv} className="p-2 text-slate-400 hover:text-green-600 transition-colors" title="Exportar Planilha"><FileSpreadsheet className="w-5 h-5" /></button>
             )}
+            <ThemeToggle variant="cycle" />
             <button id="logout-button" onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 transition-colors" title="Sair"><LogOut className="w-5 h-5" /></button>
           </div>
         </div>
