@@ -1,4 +1,4 @@
-import { ThemeToggle, GoogleLogin } from './kit';
+import { ThemeToggle, GoogleLogin, Modal, ModalActions } from './kit';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -958,24 +958,14 @@ export default function App() {
     if (!action) return null;
 
     return (
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4">
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="bg-white rounded-[32px] w-full max-w-md overflow-hidden shadow-2xl border border-slate-100"
-        >
-          <div className="p-8">
-            <div className="flex justify-between items-start mb-6">
-              <div>
-                <h3 className="text-2xl font-bold text-slate-800 mb-1">Confirmar Presença</h3>
-                <p className="text-sm text-slate-500 font-medium">{mission?.name}</p>
-              </div>
-              <button onClick={() => { setShowAttendanceModal(false); setAttendanceAction(null); }} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
-                <X className="w-6 h-6 text-slate-400" />
-              </button>
-            </div>
-
-            <div className="bg-orange-50 p-6 rounded-2xl border border-orange-100 mb-8">
+      <Modal
+        open
+        onClose={() => { setShowAttendanceModal(false); setAttendanceAction(null); }}
+        title="Confirmar Presença"
+        footer={<ModalActions onCancel={() => handleMarkAttendance('ausente')} cancelLabel="Não poderei ir" onConfirm={() => handleMarkAttendance('presente')} confirmLabel="Vou estar presente" />}
+      >
+            <p className="text-sm text-slate-500 font-medium mb-4 -mt-1">{mission?.name}</p>
+            <div className="bg-orange-50 p-6 rounded-2xl border border-orange-100">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
                   <Target className="w-5 h-5 text-orange-500" />
@@ -1001,24 +991,7 @@ export default function App() {
                 </div>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <button 
-                onClick={() => handleMarkAttendance('presente')}
-                className="flex items-center justify-center gap-2 py-4 bg-emerald-500 text-white rounded-2xl font-bold hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-200"
-              >
-                <Check className="w-5 h-5" /> Vou estar presente
-              </button>
-              <button 
-                onClick={() => handleMarkAttendance('ausente')}
-                className="flex items-center justify-center gap-2 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold hover:bg-slate-200 transition-all"
-              >
-                <X className="w-5 h-5" /> Não poderei ir
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      </div>
+      </Modal>
     );
   };
 
@@ -3927,29 +3900,25 @@ export default function App() {
       {/* Modals */}
       <AnimatePresence>
         {contactToDelete && (
-          <div className="fixed inset-0 z-[2100] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setContactToDelete(null)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" />
-            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8 text-center">
-              <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-6">
-                <Trash2 className="w-8 h-8 text-red-500" />
-              </div>
-              <h2 className="text-xl font-bold text-slate-800 mb-2">Excluir Registro?</h2>
-              <p className="text-slate-500 mb-8">Esta ação não pode ser desfeita.</p>
-              <div className="flex gap-3">
-                <button onClick={() => setContactToDelete(null)} className="flex-1 py-3 font-bold text-slate-400 hover:text-slate-600 transition-colors">Cancelar</button>
-                <button onClick={() => handleDeleteContact(contactToDelete)} className="flex-1 bg-red-500 text-white font-bold py-3 rounded-xl shadow-lg hover:bg-red-600 transition-colors">Excluir</button>
-              </div>
-            </motion.div>
-          </div>
+          <Modal
+            open
+            onClose={() => setContactToDelete(null)}
+            title="Excluir Registro?"
+            footer={<ModalActions onCancel={() => setContactToDelete(null)} onConfirm={() => handleDeleteContact(contactToDelete)} confirmLabel="Excluir" danger />}
+          >
+            <p className="text-slate-500">Esta ação não pode ser desfeita.</p>
+          </Modal>
         )}
 
-        <AttendanceModal />
+        {AttendanceModal()}
 
         {editingUserId && (
-          <div className="fixed inset-0 z-[2100] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setEditingUserId(null)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" />
-            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden p-6">
-              <h2 className="text-xl font-bold text-slate-800 mb-6">Configurar Usuário</h2>
+          <Modal
+            open
+            onClose={() => setEditingUserId(null)}
+            title="Configurar Usuário"
+            footer={<ModalActions onCancel={() => setEditingUserId(null)} onConfirm={() => handleUpdateUserDetails(editingUserId)} confirmLabel="Salvar" loading={isUpdatingUser} />}
+          >
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Função / Cargo</label>
@@ -4021,20 +3990,8 @@ export default function App() {
                     ))}
                   </select>
                 </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button onClick={() => setEditingUserId(null)} className="flex-1 py-4 font-bold text-slate-400 hover:text-slate-600">Cancelar</button>
-                  <button 
-                  onClick={() => handleUpdateUserDetails(editingUserId)} 
-                  disabled={isUpdatingUser}
-                  className="flex-1 bg-orange-500 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-orange-600 disabled:opacity-50"
-                  >
-                    {isUpdatingUser ? "Salvando..." : "Salvar"}
-                  </button>
-                </div>
               </div>
-            </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
       </div>
