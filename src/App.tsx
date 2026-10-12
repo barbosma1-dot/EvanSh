@@ -269,6 +269,22 @@ interface Ministry {
   created_by: string;
 }
 
+const getGoogleData = (u: any) => {
+  const gid = u?.identities?.find((i: any) => i.provider === 'google');
+  const meta = u?.user_metadata || {};
+  const idData = gid?.identity_data || {};
+  return {
+    hasGoogle: !!gid || u?.app_metadata?.provider === 'google',
+    name: String(meta.full_name || meta.name || idData.full_name || idData.name || '').trim(),
+    photo: String(meta.avatar_url || meta.picture || idData.avatar_url || idData.picture || '').trim(),
+  };
+};
+
+const isPlaceholderName = (name?: string | null, email?: string | null): boolean => {
+  const n = String(name || '').trim().toLowerCase();
+  return !n || n === 'nome' || n === 'usuário' || n === 'usuario' || n === 'novo usuário' || n === String(email || '').split('@')[0].toLowerCase();
+};
+
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -602,8 +618,8 @@ export default function App() {
         const initialProfile = {
           id: currentUser.id,
           email: currentUser.email,
-          display_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0],
-          photo_url: currentUser.user_metadata?.avatar_url || ''
+          display_name: getGoogleData(currentUser).name || currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0],
+          photo_url: getGoogleData(currentUser).photo || currentUser.user_metadata?.avatar_url || ''
           // role NÃO é enviado: o trigger do banco define (member, ou admin se o e-mail estiver em evansh_admins)
         };
         const { data: newProfile, error: insertError } = await supabase
@@ -617,6 +633,21 @@ export default function App() {
         }
       } else if (data) {
         const finalData = { ...data };
+        // Login Google: preenche SOMENTE o que estiver vazio (nunca sobrescreve nome/foto já definidos)
+        try {
+          const g = getGoogleData(currentUser);
+          if (g.hasGoogle) {
+            const patch: Record<string, string> = {};
+            if (g.photo && !String(finalData.photo_url || '').trim()) patch.photo_url = g.photo;
+            if (g.name && isPlaceholderName(finalData.display_name, finalData.email || currentUser.email)) patch.display_name = g.name;
+            if (Object.keys(patch).length) {
+              const { error: gErr } = await supabase.from('users').update(patch).eq('id', currentUser.id);
+              if (!gErr) Object.assign(finalData, patch);
+            }
+          }
+        } catch (e) {
+          console.error('Não foi possível preencher o perfil com os dados do Google:', e);
+        }
         setUserProfile(finalData);
         setProfileName(finalData.display_name || '');
         setProfileMinistry(finalData.ministry || '');
@@ -1464,6 +1495,28 @@ export default function App() {
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
     } catch (error) {
       handleSupabaseError(error, OperationType.UPDATE, `notifications/${id}`);
+    }
+  };
+
+  const handleUseGoogleProfile = async () => {
+    if (!user) return;
+    const g = getGoogleData(user);
+    const patch: Record<string, string> = {};
+    if (g.name) patch.display_name = g.name;
+    if (g.photo) patch.photo_url = g.photo;
+    if (!Object.keys(patch).length) return;
+    try {
+      const { error } = await supabase
+        .from('users')
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      if (error) throw error;
+      if (userProfile) setUserProfile({ ...userProfile, ...patch });
+      if (g.name) setProfileName(g.name);
+      setPhotoPreview(null);
+      toast.success("Nome e foto atualizados com os da sua conta Google.");
+    } catch (error) {
+      handleSupabaseError(error, OperationType.UPDATE, `users/${user.id}`);
     }
   };
 
@@ -3235,6 +3288,11 @@ export default function App() {
                   </div>
                   <p className="text-sm font-bold text-slate-800">{userProfile?.display_name || user.user_metadata?.full_name || 'Evangelista'}</p>
                   <p className="text-xs text-slate-400">{user.email}</p>
+                  {getGoogleData(user).hasGoogle && (getGoogleData(user).name || getGoogleData(user).photo) && (
+                    <button type="button" onClick={handleUseGoogleProfile} className="sh-btn sh-btn-secondary mt-3">
+                      Usar nome e foto da minha conta Google
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-1">
