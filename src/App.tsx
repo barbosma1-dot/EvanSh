@@ -1066,7 +1066,7 @@ export default function App() {
         
         for (const uid of newlyAssigned) {
           if (uid === user?.id) continue;
-          await supabase.from('notifications').insert([{
+          const { error: notifError } = await supabase.from('notifications').insert([{
             user_id: uid,
             title: "Nova Escala de Evangelização",
             body: `Você foi escalado para a ação: ${point.label} em ${point.date}`,
@@ -1074,6 +1074,10 @@ export default function App() {
             action_id: point.id,
             mission_id: selectedMissionIdForMap
           }]);
+          if (notifError) {
+            console.error('Erro ao criar notificação de escala:', notifError);
+            toast.error(`Não foi possível avisar um dos escalados: ${notifError.message}`);
+          }
         }
       }
 
