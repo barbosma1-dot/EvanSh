@@ -7,6 +7,7 @@ import { ThemeToggle, GoogleLogin, Modal, ModalActions } from './kit';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
 import { supabase, auth, db as supabaseDb } from './supabase';
+import { subscribeToPush, unsubscribeFromPush, showDeviceNotification } from './lib/push';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { canAssignRole, normalizeRole, ROLE_LABEL, ROLE_SHORT, AREA_LABEL, type Role, type Area } from './lib/roles';
 import { FUNCOES, funcaoPorNome } from './lib/funcoes';
@@ -337,6 +338,9 @@ export default function App() {
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [isSavingStrategy, setIsSavingStrategy] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'default'
+  );
   const [newMissionInstagramUrl, setNewMissionInstagramUrl] = useState('');
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
   const [attendanceAction, setAttendanceAction] = useState<{ mission_id: string, action_id: string } | null>(null);
@@ -1382,12 +1386,8 @@ export default function App() {
       }, (payload) => {
         const newNotif = payload.new;
         setNotifications(prev => [newNotif as Notification, ...prev]);
-        if (Notification.permission === 'granted') {
-          new Notification(newNotif.title, {
-            body: newNotif.body,
-            icon: 'https://picsum.photos/seed/evangelize/192/192'
-          });
-        }
+        // Mesmo `tag` do push: o aparelho mostra só uma vez.
+        showDeviceNotification(newNotif.title, { body: newNotif.body, tag: newNotif.id });
       })
       .subscribe();
 
@@ -1395,6 +1395,46 @@ export default function App() {
       supabase.removeChannel(subscription);
     };
   }, [user]);
+
+  // Push: lê a permissão (ela pode mudar nas configurações) e inscreve este aparelho quando concedida.
+  useEffect(() => {
+    if (!('Notification' in window)) return;
+    const sync = () => setNotificationPermission(window.Notification.permission);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (notificationPermission === 'granted' && user?.id && !isDemoMode) {
+      subscribeToPush(user.id).catch(e => console.warn('Push:', e));
+    }
+  }, [notificationPermission, user?.id]);
+
+  // O pedido de permissão só funciona a partir de um toque (o Chrome bloqueia pedidos automáticos).
+  const requestNotificationPermission = async () => {
+    if (!('Notification' in window)) {
+      toast.error('Seu navegador não suporta notificações.');
+      return;
+    }
+    if (window.Notification.permission === 'denied') {
+      toast.error('Notificações bloqueadas para este app. No Android: Configurações do Chrome > Configurações do site > Notificações > EvanSh > Permitir. Depois volte aqui.', { duration: 10000 });
+      return;
+    }
+    try {
+      const permission = await window.Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission === 'granted') toast.success('Notificações ativadas neste aparelho!');
+      else if (permission === 'denied') toast.error('Você bloqueou as notificações.');
+    } catch (error) {
+      console.error('Erro ao pedir permissão de notificações:', error);
+      toast.error('Não foi possível pedir a permissão de notificações.');
+    }
+  };
 
   // Fetch Ministries
   useEffect(() => {
@@ -1455,6 +1495,7 @@ export default function App() {
 
   const handleLogout = async () => {
     setPhotoPreview(null);
+    await unsubscribeFromPush();
     await supabase.auth.signOut();
   };
 
@@ -3735,6 +3776,31 @@ export default function App() {
             </div>
 
             <div className="space-y-4">
+              {'Notification' in window && (
+                <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-5 flex items-center gap-4">
+                  <div className={cn("w-10 h-10 rounded-2xl flex items-center justify-center shrink-0", notificationPermission === 'granted' ? "bg-green-100" : "bg-orange-100")}>
+                    <Bell className={cn("w-5 h-5", notificationPermission === 'granted' ? "text-green-600" : "text-orange-600")} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-bold text-slate-800 text-sm">Notificações no aparelho</h4>
+                    <p className="text-xs text-slate-500">
+                      {notificationPermission === 'granted'
+                        ? 'Ativadas neste aparelho.'
+                        : notificationPermission === 'denied'
+                          ? 'Bloqueadas. Libere nas configurações do navegador.'
+                          : 'Receba os avisos de escala mesmo com o app fechado.'}
+                    </p>
+                  </div>
+                  {notificationPermission !== 'granted' && (
+                    <button
+                      onClick={requestNotificationPermission}
+                      className="shrink-0 bg-orange-500 text-white text-[10px] font-bold uppercase tracking-widest px-4 py-2.5 rounded-xl hover:bg-orange-600 transition-colors"
+                    >
+                      Ativar no Dispositivo
+                    </button>
+                  )}
+                </div>
+              )}
               {notifications.length === 0 ? (
                 <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-12 text-center">
                   <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6">
