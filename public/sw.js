@@ -4,6 +4,9 @@
 // Nunca interceptamos: pedidos que não são GET, outros domínios (Supabase, mapas) e /api/ (Functions).
 const CACHE_NAME = 'evangelize-cache-v4-kit';
 
+// Notificações push (tratadores 'push' e 'notificationclick').
+importScripts('/push-sw.js');
+
 self.addEventListener('install', () => {
   self.skipWaiting(); // a versão nova assume sem esperar fechar todas as abas
 });
